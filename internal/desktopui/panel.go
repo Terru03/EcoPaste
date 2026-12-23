@@ -64,7 +64,7 @@ type panelState struct {
 	keyHintPolling     func() bool
 	keyScope           *core.Scope
 	searchDeleteScope  *core.Scope
-	searchDelete       []func()
+	searchDelete       func()
 	pendingClick       *time.Timer
 	pendingClickID     string
 	pendingPaste       bool
@@ -115,39 +115,40 @@ func newPanelState(cx *core.Scope, model Model) *panelState {
 	}
 	history.restoreFocus = state.restoreSearchFocus
 	history.closePreview = state.closePreview
-	history.queryChanged = state.syncSearchDeleteShortcuts
+	history.queryChanged = state.syncSearchDeleteShortcut
 	return state
 }
 
-// syncSearchDeleteShortcuts keeps Delete and Backspace removing the selected
-// row only while the search field is empty, as macOS does. While a query is
-// being edited those keys must stay with the text field, and a KeyAlways
-// binding would consume them before the field sees the press.
-func (s *panelState) syncSearchDeleteShortcuts() {
+// syncSearchDeleteShortcut keeps Delete removing the selected row only while
+// the search field is empty. While a query is being edited the key must stay
+// with the text field, and a KeyAlways binding would consume it before the
+// field sees the press. Backspace always stays with the field: unlike a Mac, a
+// PC keyboard has its own Delete key, and holding Backspace to clear a query
+// must not go on to delete rows.
+func (s *panelState) syncSearchDeleteShortcut() {
 	scope := s.keyScope
 	if scope == nil {
 		return
 	}
 	if s.searchDeleteScope != scope {
-		for _, remove := range s.searchDelete {
-			remove()
-		}
-		s.searchDelete = nil
+		s.removeSearchDeleteShortcut()
 		s.searchDeleteScope = scope
 	}
 	if s.query.Get() != "" {
-		for _, remove := range s.searchDelete {
-			remove()
-		}
-		s.searchDelete = nil
+		s.removeSearchDeleteShortcut()
 		return
 	}
-	if len(s.searchDelete) > 0 {
+	if s.searchDelete != nil {
 		return
 	}
 	options := core.KeyOptions{When: core.KeyAlways, FocusWithin: s.searchRef}
-	for _, key := range []string{"backspace", "delete"} {
-		s.searchDelete = append(s.searchDelete, scope.OnKeySequenceWith([]string{key}, options, s.deleteSelectedItem))
+	s.searchDelete = scope.OnKeySequenceWith([]string{"delete"}, options, s.deleteSelectedItem)
+}
+
+func (s *panelState) removeSearchDeleteShortcut() {
+	if s.searchDelete != nil {
+		s.searchDelete()
+		s.searchDelete = nil
 	}
 }
 

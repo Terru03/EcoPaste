@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-func TestPanelEmptySearchDeleteKeysRemoveSelectedRow(t *testing.T) {
+func TestPanelEmptySearchDeleteRemovesSelectedRow(t *testing.T) {
 	history := &fakeHistory{items: []presentation.HistoryItem{
 		{ID: "one", Kind: "text", Title: "First clip", CanDelete: true, DeleteConfirm: true},
 		{ID: "two", Kind: "text", Title: "Second clip", CanDelete: true, DeleteConfirm: true},
@@ -18,13 +18,11 @@ func TestPanelEmptySearchDeleteKeysRemoveSelectedRow(t *testing.T) {
 	app.WaitFor("text:First clip", 2*time.Second)
 	waitForSearchFocus(t, app, "panel open")
 
-	for _, key := range []string{"delete", "backspace"} {
-		app.Key(key)
-		app.WaitFor("id:delete-confirm", 2*time.Second)
-		app.Press("id:delete-cancel")
-		app.WaitForGone("id:delete-confirm", 2*time.Second)
-		waitForSearchFocus(t, app, "cancelling delete with "+key)
-	}
+	app.Key("delete")
+	app.WaitFor("id:delete-confirm", 2*time.Second)
+	app.Press("id:delete-cancel")
+	app.WaitForGone("id:delete-confirm", 2*time.Second)
+	waitForSearchFocus(t, app, "cancelling delete")
 
 	// The table keeps the macOS Backspace shortcut once a click drops search
 	// focus.
@@ -33,6 +31,31 @@ func TestPanelEmptySearchDeleteKeysRemoveSelectedRow(t *testing.T) {
 	app.WaitFor("id:delete-confirm", 2*time.Second)
 	app.Press("id:delete-cancel")
 	app.WaitForGone("id:delete-confirm", 2*time.Second)
+}
+
+func TestPanelEmptySearchBackspaceKeepsSelectedRow(t *testing.T) {
+	history := &fakeHistory{items: []presentation.HistoryItem{
+		{ID: "one", Kind: "text", Title: "First clip", CanDelete: true, DeleteConfirm: true},
+		{ID: "two", Kind: "text", Title: "Second clip", CanDelete: true, DeleteConfirm: true},
+	}}
+	app := startPanel(t, Model{History: history})
+	app.WaitFor("text:First clip", 2*time.Second)
+	waitForSearchFocus(t, app, "panel open")
+
+	app.Key("backspace")
+	if app.Exists("id:delete-confirm") {
+		t.Fatal("Backspace removed a row while the search field was empty")
+	}
+
+	// Holding Backspace to clear a query must stop at the empty field.
+	app.Type("id:history-search", "F")
+	app.WaitUntil(2*time.Second, func() bool { return searchText(app) == "F" })
+	app.KeyPress("id:history-search", "Backspace")
+	app.WaitUntil(2*time.Second, func() bool { return searchText(app) == "" })
+	app.Key("backspace")
+	if app.Exists("id:delete-confirm") {
+		t.Fatal("Backspace removed a row after it cleared the search query")
+	}
 }
 
 func TestPanelSearchDeleteKeysYieldToTextEditingWithQuery(t *testing.T) {
